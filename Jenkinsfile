@@ -3,7 +3,7 @@
 library identifier: 'jenkins-shared-library@master', retriever: modernSCM(
   [$class: 'GitSCMSource',
   remote: 'https://gitlab.com/twn-devops-bootcamp/latest/12-terraform/jenkins-shared-library.git',
-  credentialsId: 'gitlab-credentials'
+  credentialsId: 'gitlab_credentials'
   ]
 )
 
@@ -13,11 +13,10 @@ pipeline {
     maven 'Maven'
   }
   environment {
-    IMAGE_NAME = 'nanatwn/demo-app:java-maven-2.0'
+    IMAGE_NAME = 'wbennett/java-maven-app'
   }
   stages {
-    stage("build app") {
-      steps {
+    stage("build app") {      steps {
         script {
           echo 'building application jar...'
           buildJar()
@@ -36,8 +35,8 @@ pipeline {
     }
     stage("provision server") {
       environment {
-        AWS_ACCESS_KEY_ID = credentials('jenkins_aws_access_key_id')
-        AWS_SECRET_ACCESS_KEY = credentials('jenkins-aws_secret_access_key')
+        AWS_ACCESS_KEY_ID = credentials('jenkins_tf_aws_access_key_id')
+        AWS_SECRET_ACCESS_KEY = credentials('jenkins_tf_aws_secret_access_key')
         TF_VAR_env_prefix = 'test'
       }
       steps {
@@ -55,12 +54,12 @@ pipeline {
     }
     stage("deploy") {
       environment {
-        DOCKER_CREDS = credentials('docker-hub-repo')
+        DOCKER_CREDS = credentials('docker-hub')
       }
       steps {
         script {
           echo "waiting for EC2 server to initialize"
-          sleep(time: 90, unit: "SECONDS")
+          sleep(time: 75, unit: "SECONDS")
 
           echo 'deploying docker image to EC2...'
           echo "${EC2_PUBLIC_IP}"
