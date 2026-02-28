@@ -2,27 +2,32 @@
 
 library identifier: 'jenkins-shared-library@master', retriever: modernSCM(
   [$class: 'GitSCMSource',
-  remote: 'https://gitlab.com/twn-devops-bootcamp/latest/12-terraform/jenkins-shared-library.git',
-  credentialsId: 'gitlab_credentials'
+   remote: 'https://gitlab.com/twn-devops-bootcamp/latest/12-terraform/jenkins-shared-library.git',
+   credentialsId: 'gitlab_credentials'
   ]
 )
 
-pipeline {   
+pipeline {
   agent any
+
   tools {
     maven 'maven-3.9'
   }
+
   environment {
     IMAGE_NAME = 'wbennett/java-maven-app'
   }
+
   stages {
-    stage("build app") {      steps {
+    stage("build app") {
+      steps {
         script {
           echo 'building application jar...'
           buildJar()
         }
       }
     }
+
     stage("build image") {
       steps {
         script {
@@ -33,29 +38,35 @@ pipeline {
         }
       }
     }
-    stage("provision server") {
-    environment {
-      TF_VAR_env_prefix = 'test'
-  }
 
-  steps {
-    withCredentials([
-      string(credentialsId: 'jenkins_tf_aws_access_key_id', variable: 'AWS_ACCESS_KEY_ID'),
-      string(credentialsId: 'jenkins_tf_aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
-    ]) {
-          dir('terraform') {
-            sh 'aws sts get-caller-identity'
-            sh 'rm -rf .terraform'
-            sh 'terraform init'
-            sh 'terraform apply --auto-approve'
-            EC2_PUBLIC_IP = sh(
-              script: "terraform output ec2-public_ip",
-              returnStdout: true
-            ).trim()
+    stage("provision server") {
+      environment {
+        TF_VAR_env_prefix = 'test'
+      }
+      steps {
+        withCredentials([
+          string(credentialsId: 'jenkins_tf_aws_access_key_id', variable: 'AWS_ACCESS_KEY_ID'),
+          string(credentialsId: 'jenkins_tf_aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
+        ]) {
+          script {
+            dir('terraform') {
+              sh 'aws sts get-caller-identity'
+              sh 'rm -rf .terraform'
+              sh 'terraform init'
+              sh 'terraform apply --auto-approve'
+
+              env.EC2_PUBLIC_IP = sh(
+                script: "terraform output -raw ec2-public_ip",
+                returnStdout: true
+              ).trim()
+
+              echo "EC2_PUBLIC_IP = ${env.EC2_PUBLIC_IP}"
+            }
           }
         }
       }
     }
+
     stage("deploy") {
       environment {
         DOCKER_CREDS = credentials('docker-hub-repo')
@@ -66,10 +77,10 @@ pipeline {
           sleep(time: 75, unit: "SECONDS")
 
           echo 'deploying docker image to EC2...'
-          echo "${EC2_PUBLIC_IP}"
-          
-          def shellCmd = "bash ./server-cmds.sh ${IMAGE_NAME} ${DOCKER_CREDS_USR} ${DOCKER_CREDS_PSW}"
-          def ec2Instance = "ec2-user@${EC2_PUBLIC_IP}"
+          echo "${env.EC2_PUBLIC_IP}"
+
+          def shellCmd = "bash ./server-cmds.sh ${env.IMAGE_NAME} ${DOCKER_CREDS_USR} ${DOCKER_CREDS_PSW}"
+          def ec2Instance = "ec2-user@${env.EC2_PUBLIC_IP}"
 
           sshagent(['server-ssh-key']) {
             sh "scp -o StrictHostKeyChecking=no server-cmds.sh ${ec2Instance}:/home/ec2-user"
@@ -78,6 +89,6 @@ pipeline {
           }
         }
       }
-    }               
+    }
   }
 }
