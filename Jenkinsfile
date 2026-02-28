@@ -19,6 +19,7 @@ pipeline {
   }
 
   stages {
+
     stage("build app") {
       steps {
         script {
@@ -47,14 +48,57 @@ pipeline {
         withCredentials([
           string(credentialsId: 'jenkins_tf_aws_access_key_id', variable: 'AWS_ACCESS_KEY_ID'),
           string(credentialsId: 'jenkins_tf_aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
+          // If your access key starts with ASIA..., add session token too:
+          // ,string(credentialsId: 'jenkins_tf_aws_session_token', variable: 'AWS_SESSION_TOKEN')
         ]) {
           script {
             dir('terraform') {
+
+              // ---- VALIDATION (no secrets printed) ----
+              sh '''
+                set +x
+                echo "AccessKey length: ${#AWS_ACCESS_KEY_ID}"
+                echo "SecretKey length: ${#AWS_SECRET_ACCESS_KEY}"
+
+                # whitespace/newline check
+                if printf "%s" "$AWS_ACCESS_KEY_ID" | grep -q '[[:space:]]'; then
+                  echo "ERROR: AWS_ACCESS_KEY_ID contains whitespace/newline"
+                  exit 1
+                fi
+                if printf "%s" "$AWS_SECRET_ACCESS_KEY" | grep -q '[[:space:]]'; then
+                  echo "ERROR: AWS_SECRET_ACCESS_KEY contains whitespace/newline"
+                  exit 1
+                fi
+
+                # format checks
+                if ! echo "$AWS_ACCESS_KEY_ID" | grep -Eq '^(AKIA|ASIA)[A-Z0-9]{16}$'; then
+                  echo "ERROR: AWS_ACCESS_KEY_ID format looks wrong"
+                  exit 1
+                fi
+                if [ "${#AWS_SECRET_ACCESS_KEY}" -ne 40 ]; then
+                  echo "ERROR: AWS_SECRET_ACCESS_KEY length should be 40"
+                  exit 1
+                fi
+
+                # strip CR/LF just in case
+                export AWS_ACCESS_KEY_ID="$(printf "%s" "$AWS_ACCESS_KEY_ID" | tr -d '\\r\\n')"
+                export AWS_SECRET_ACCESS_KEY="$(printf "%s" "$AWS_SECRET_ACCESS_KEY" | tr -d '\\r\\n')"
+
+                if echo "$AWS_ACCESS_KEY_ID" | grep -q '^ASIA' && [ -z "$AWS_SESSION_TOKEN" ]; then
+                  echo "WARNING: Access key starts with ASIA (temporary creds). You likely need AWS_SESSION_TOKEN."
+                fi
+              '''
+              // ----------------------------------------
+
+              // AWS auth test
               sh 'aws sts get-caller-identity'
+
+              // Terraform
               sh 'rm -rf .terraform'
               sh 'terraform init'
               sh 'terraform apply --auto-approve'
 
+              // Save IP for next stage
               env.EC2_PUBLIC_IP = sh(
                 script: "terraform output -raw ec2-public_ip",
                 returnStdout: true
@@ -69,7 +113,7 @@ pipeline {
 
     stage("deploy") {
       environment {
-        DOCKER_CREDS = credentials('docker-hub-repo')
+        DOCKER_CREDS = credentials('docker-hub-repo') // username/password credential
       }
       steps {
         script {
@@ -77,7 +121,7 @@ pipeline {
           sleep(time: 75, unit: "SECONDS")
 
           echo 'deploying docker image to EC2...'
-          echo "${env.EC2_PUBLIC_IP}"
+          echo "EC2 IP: ${env.EC2_PUBLIC_IP}"
 
           def shellCmd = "bash ./server-cmds.sh ${env.IMAGE_NAME} ${DOCKER_CREDS_USR} ${DOCKER_CREDS_PSW}"
           def ec2Instance = "ec2-user@${env.EC2_PUBLIC_IP}"
