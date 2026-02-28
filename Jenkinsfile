@@ -34,13 +34,15 @@ pipeline {
       }
     }
     stage("provision server") {
-      environment {
-        AWS_ACCESS_KEY_ID = credentials('jenkins_tf_aws_access_key_id')
-        AWS_SECRET_ACCESS_KEY = credentials('jenkins_tf_aws_secret_access_key')
-        TF_VAR_env_prefix = 'test'
-      }
-      steps {
-        script {
+    environment {
+      TF_VAR_env_prefix = 'test'
+  }
+
+  steps {
+    withCredentials([
+      string(credentialsId: 'jenkins_tf_aws_access_key_id', variable: 'AWS_ACCESS_KEY_ID'),
+      string(credentialsId: 'jenkins_tf_aws_secret_access_key', variable: 'AWS_SECRET_ACCESS_KEY')
+    ]) {
           dir('terraform') {
             sh 'aws sts get-caller-identity'
             sh 'rm -rf .terraform'
