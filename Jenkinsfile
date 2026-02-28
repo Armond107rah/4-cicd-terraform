@@ -42,6 +42,7 @@ pipeline {
       steps {
         script {
           dir('terraform') {
+            sh 'aws sts get-caller-identity'
             sh 'rm -rf .terraform'
             sh 'terraform init'
             sh 'terraform apply --auto-approve'
