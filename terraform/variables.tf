@@ -11,7 +11,7 @@ variable env_prefix {
   default = "dev"
 }
 variable my_ip {
-  default = "108.21.180.83"
+  default = "108.21.180.83/32"
   //I(wendell) added new ip address on Sunday2/15 replacing Nana's 85.246.32.98/32 from video
 }
 variable jenkins_ip {
